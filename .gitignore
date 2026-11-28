@@ -1,5 +1,6 @@
 # Personal identifiers, discovery outputs, local unredacted OSINT notes, raw exports, and screenshots
-PII/
+PII/*
+!PII/.gitkeep
 discovery/
 private/
 raw/
