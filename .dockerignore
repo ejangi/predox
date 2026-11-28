@@ -1,0 +1,16 @@
+# Never send personal data, discovery outputs, or git history into the Docker build context
+.git
+.gitignore
+PII/
+discovery/
+private/
+raw/
+.env
+.env.*
+*.local.*
+findings/
+remediation/
+methodologies/
+README.md
+AGENTS.md
+compose.yaml

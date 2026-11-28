@@ -103,10 +103,21 @@ When logging a finding in `findings/`, use this structure (redacting any persona
 
 ---
 
-## 7. Script & Tooling Guidelines
+## 7. Container-First Execution & Script Guidelines
+
+All OSINT CLI utilities (such as `sherlock`, `maigret`, `holehe`, `ignorant`, `ghunt`, `exiftool`, `mat2`, `trufflehog`, `gitleaks`, `git-filter-repo`, `dig`, `whois`, `curl`, `jq`) are packaged in the repository's hardened Docker container (`Dockerfile` + `compose.yaml`).
+
+- **Always use the Docker container for OSINT operations:**
+  - Ensure the container is running (`docker compose up -d`) and execute tools via `docker compose exec -T osint <command>` (or `docker compose run --rm osint <command>` for one-shot ephemeral runs).
+  - Do **not** install OSINT packages onto the host OS or run OSINT collection tools directly on the host when Docker is available.
+  - Before executing, verify the host directories `PII/`, `discovery/`, and `private/` exist so bind mounts keep host user ownership.
+- **Container OPSEC boundaries:**
+  - The container runs as non-root `osint` with `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, ephemeral `tmpfs` for `/tmp` and `/home/osint`, and least-privilege mounts (`/workspace/PII:ro`, `/workspace/discovery:rw`, `/workspace/private:rw`, `/workspace/scripts:ro`).
+  - `.dockerignore` excludes `PII/`, `discovery/`, `private/`, and `.env*` so personal data never enters the Docker build context.
+  - **Network caveat:** Container egress still uses the host IP unless the host runs a VPN or `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` is configured. Remind the user before active external lookups if IP masking matters for their threat model.
 
 When adding automation to `scripts/`:
 - **Passive only:** Stick to standard lookups (DNS, RDAP, `crt.sh`, HTTP headers, local EXIF/PDF inspection, local Git author scans, official public APIs).
 - **No silent external leakage:** Clearly document every external domain/API a script queries so the owner knows what third parties see their queries.
-- **Safe defaults:** Never hardcode credentials, domains, emails, names, or other PII in scripts; accept inputs via arguments/config from `PII/` or environment variables (`.env` is gitignored) and direct any raw outputs to `discovery/` (or `private/`).
-- **Reproducible & minimal dependencies:** Prefer standard CLI tools (`dig`, `curl`, `whois`, `exiftool`, `git`) or lightweight, well-known Python/Node packages.
+- **Safe defaults:** Never hardcode credentials, domains, emails, names, or other PII in scripts; accept inputs via arguments/config from `/workspace/PII/` or environment variables (`.env` is gitignored) and direct any raw outputs to `/workspace/discovery/` (or `/workspace/private/`).
+- **Container-ready dependencies:** Prefer tools already included in `Dockerfile` (verified via `docker compose exec -T osint osint-tools`); if adding a new CLI tool, add it to `Dockerfile` rather than installing on the host.

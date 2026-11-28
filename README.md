@@ -86,6 +86,9 @@ As investigations expand, organize files into the following layout:
 .
 ├── README.md            # Project overview, scope, framework, and risk rubric
 ├── AGENTS.md            # Instructions, safety guardrails, and conventions for AI agents
+├── Dockerfile           # Hardened non-root image with all local OSINT & metadata CLIs
+├── compose.yaml         # Docker Compose setup (read-only rootfs, dropped caps, scoped mounts)
+├── .dockerignore        # Keeps PII/, discovery/, private/, and .env out of Docker builds
 ├── .gitignore           # Protects PII/, discovery/, private/, and raw artifacts from git
 ├── PII/                 # (Gitignored) Subject identity, seed identifiers (ME.md), and private reference PII
 ├── methodologies/       # Documentation on how discovery work is done (strategies, techniques, dorks, checklists)
@@ -95,6 +98,35 @@ As investigations expand, organize files into the following layout:
 ├── scripts/             # Passive, read-only lookup and monitoring helpers
 └── private/             # (Gitignored) Local-only unredacted working notes and scratch files
 ```
+
+---
+
+## Quick Start (Docker OSINT Toolchain)
+
+All local CLI utilities referenced in `methodologies/` and `remediation/` (`sherlock`, `maigret`, `holehe`, `ignorant`, `ghunt`, `exiftool`, `mat2`, `trufflehog`, `gitleaks`, `git-filter-repo`, `dig`, `whois`, `curl`, `jq`, `rg`) are bundled in a hardened Docker container.
+
+```bash
+# 1. Ensure local gitignored directories exist with your host user ownership
+mkdir -p PII discovery private
+
+# 2. Build and start the container in the background
+docker compose up -d
+
+# 3. Verify all installed OSINT utilities
+docker compose exec osint osint-tools
+
+# 4. Preview or run the automated passive discovery + offline post-processing pipeline
+docker compose exec -T osint python3 /workspace/scripts/run_discovery.py --dry-run
+docker compose exec -T osint python3 /workspace/scripts/run_discovery.py --modules all
+docker compose exec -T osint python3 /workspace/scripts/postprocess.py --dir /workspace/discovery/$(date -u +%F)
+
+# 5. Tear down when finished (wipes ephemeral /tmp and /home/osint caches)
+docker compose down
+```
+
+**What the container isolates (and what it does not):**
+- **Isolated:** Non-root user, read-only container filesystem, all Linux capabilities dropped (`cap_drop: ALL`), ephemeral `tmpfs` home/tmp (no persistent shell history or tool caches), and least-privilege mounts (`PII/` read-only, `discovery/` and `private/` read-write, no access to host `~/.ssh`, `~/.aws`, or browser profiles).
+- **Not masked automatically:** Outbound network traffic still uses your host's IP address unless your host is connected to a VPN or you pass `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` via `.env` or your shell environment.
 
 ---
 

@@ -1,0 +1,33 @@
+services:
+  osint:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    image: self-osint-toolkit:local
+    container_name: self-osint-toolkit
+    init: true
+    stdin_open: true
+    tty: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+      - /home/osint:rw,nosuid,size=256m,uid=1000,gid=1000
+    environment:
+      # Optional proxy pass-through (e.g., VPN / SOCKS5 proxy from .env or host shell)
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      ALL_PROXY: ${ALL_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1}
+    volumes:
+      # Least-privilege workspace mounts: tracked repo files and host home/credentials are not exposed
+      - ./PII:/workspace/PII:ro
+      - ./discovery:/workspace/discovery:rw
+      - ./private:/workspace/private:rw
+      - ./scripts:/workspace/scripts:ro
