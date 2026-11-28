@@ -1,0 +1,18 @@
+# Personal identifiers, discovery outputs, local unredacted OSINT notes, raw exports, and screenshots
+PII/
+discovery/
+private/
+raw/
+*.local.md
+*.local.json
+*.local.csv
+
+# Environment variables and API keys
+.env
+.env.*
+
+# OS and editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*~
