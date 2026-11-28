@@ -8,7 +8,6 @@ raw/
 .env
 .env.*
 *.local.*
-findings/
 remediation/
 methodologies/
 README.md

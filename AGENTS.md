@@ -39,7 +39,7 @@ Before starting any discovery, research, or audit work, check whether `PII/ME.md
 
 This repository must never become a dox file itself—nor leak the owner's identity in tracked files.
 
-- **Never commit personal identifiers or raw sensitive PII** into tracked files (`README.md`, `AGENTS.md`, `methodologies/`, `findings/`, `remediation/`, `scripts/`, etc.). Restricted data includes:
+- **Never commit personal identifiers or raw sensitive PII** into tracked files (`README.md`, `AGENTS.md`, `methodologies/`, `remediation/`, `scripts/`, etc.). Restricted data includes:
   - The owner's real name, personal domains, personal email addresses, and personal handles (keep these in `PII/ME.md`)
   - Home or historical residential addresses
   - Personal phone numbers
@@ -49,9 +49,9 @@ This repository must never become a dox file itself—nor leak the owner's ident
   - Names or contact details of family members or private associates
 - **Use structured redaction in tracked files:** Document *what* is exposed, *where* it appears (redacting identifying URL segments if needed), and *how* it was reached—without copying personal identifiers or sensitive values into git.
   - Examples: `[REDACTED: PRIMARY_DOMAIN]`, `[REDACTED: PRIMARY_EMAIL]`, `[REDACTED: HANDLE]`, `[REDACTED: HOME_ADDRESS]`, `[REDACTED: MOBILE_PHONE]`, `[REDACTED: FULL_DOB]`, `[REDACTED: RELATIVE_LIST]`, `[REDACTED: LEGACY_EMAIL]`.
-- **Keep PII, discovery outputs, and raw working data out of git (`PII/`, `discovery/`, `private/`):**
+- **Keep PII, discovery outputs, findings, and raw working data out of git (`PII/`, `discovery/`, `private/`):**
   - Store the subject profile, seed identifiers, and personal reference data under `PII/` (gitignored), starting with `PII/ME.md`.
-  - Write outputs produced by running discovery strategies and techniques under `discovery/` (gitignored).
+  - Write all discovery outputs, findings logs, exposure inventories, and audit summaries under `discovery/` (gitignored).
   - Write any other unredacted scratch notes or local-only exports under `private/` (gitignored).
   - Never `git add -f` anything inside `PII/`, `discovery/`, or `private/`.
 - **Check diffs before finishing:** Whenever modifying repository files, inspect `git status` and `git diff` to verify no accidental PII or files from `PII/`, `discovery/`, or `private/` are tracked.
@@ -65,7 +65,7 @@ This repository must never become a dox file itself—nor leak the owner's ident
   - **Probable:** Multiple independent corroborating signals (matching avatar, bio, timeline, domain, and technical niche).
   - **Unverified / Possible Collision:** Shared name or handle only; requires user confirmation before expanding.
 - **Always record the pivot chain.** Show the exact path from a seed identifier to the exposure (e.g., `[REDACTED: PRIMARY_DOMAIN] -> GitHub profile -> public commit email -> Gravatar -> secondary handle`). Breaking pivot chains is often more effective than playing whack-a-mole with aggregators.
-- **Timestamp and cite everything.** Use ISO dates (`YYYY-MM-DD`), exact sources (redacted in tracked files if containing personal identifiers, unredacted in `discovery/`), and exact commands/queries used so findings can be audited and re-verified after remediation.
+- **Timestamp and cite everything.** Use ISO dates (`YYYY-MM-DD`), exact sources (stored strictly in gitignored `discovery/`), and exact commands/queries used so findings can be audited and re-verified after remediation.
 - **Prefer remediation over mere collection.** Every High or Critical finding should include concrete, actionable steps (e.g., opt-out URL, git history rewrite / noreply email, WHOIS privacy, DNS TXT cleanup, account deletion, metadata stripping).
 
 ---
@@ -75,14 +75,13 @@ This repository must never become a dox file itself—nor leak the owner's ident
 ### Directory Conventions
 - `PII/` — Gitignored directory holding the owner's personal identifiers and private reference data (notably `PII/ME.md`). Never commit files from `PII/` to git.
 - `methodologies/` — Tracked documentation on how discovery work is performed: strategies, techniques, search dorks, threat models, checklists, and tool guides (kept free of personal identifiers).
-- `discovery/` — Gitignored output directory for results generated from running the strategies and techniques documented in `methodologies/` (raw lookup dumps, search outputs, screenshots, exports). Never commit files from `discovery/` to git.
-- `findings/` — Redacted findings logs, exposure inventories, and pivot graphs (e.g., `findings/YYYY-MM-DD-<topic>.md`).
+- `discovery/` — Gitignored output directory for all results and findings generated from running the strategies and techniques documented in `methodologies/` (raw lookup dumps, search outputs, screenshots, exports, findings logs, exposure inventories, and pivot graphs, e.g., `discovery/YYYY-MM-DD-<topic>.md`). Never commit files from `discovery/` to git.
 - `remediation/` — Prioritized backlog, opt-out status trackers, and post-fix verification notes.
 - `scripts/` — Passive, read-only helper scripts (must accept target identifiers as CLI args/env vars or read from `PII/` at runtime—never hardcoded—be rate-limited, transparent about outbound endpoints, and write raw output to `discovery/` or `private/`).
 - `private/` — Gitignored local-only workspace for miscellaneous unredacted notes and scratch artifacts.
 
 ### Finding Entry Template
-When logging a finding in `findings/`, use this structure (redacting any personal identifiers in tracked files):
+When logging a finding in `discovery/`, use this structure:
 
 ```markdown
 ### [FINDING-NNN] Short Descriptive Title
@@ -93,8 +92,8 @@ When logging a finding in `findings/`, use this structure (redacting any persona
 - **Severity:** Critical | High | Medium | Low
 - **Status:** Open | In Progress | Remediated | Accepted Risk
 - **Pivot Chain:** `Seed` -> `Intermediate Artifact` -> `Exposure`
-- **Source:** `<Redacted URL or passive lookup command; full details in discovery/>`
-- **Exposed Data Types:** e.g., `[REDACTED: HOME_ADDRESS]`, `[REDACTED: PHONE]`, public email, bio metadata
+- **Source:** `<Exact URL, passive lookup command, or raw artifact path in discovery/>`
+- **Exposed Data Types:** e.g., home address, phone number, public email, bio metadata
 - **Risk Summary:** Why this matters in a doxing or social-engineering scenario.
 - **Remediation Steps:**
   1. Concrete step to remove/redact the source or break the pivot.

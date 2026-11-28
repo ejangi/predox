@@ -17,7 +17,7 @@ Before running a discovery pass, populate or update `PII/ME.md` with your seed a
 - Known handles / usernames
 
 > [!CAUTION]
-> **Repository Privacy Rule:** Never commit personal identifiers or raw sensitive PII (names, personal domains/emails, home addresses, phone numbers, dates of birth, government IDs, passwords, breach dumps, or third-party/family details) into git—even if this repository is private. Store your subject profile in `PII/`, raw discovery outputs in `discovery/`, and unredacted working notes in `private/` (all gitignored), and keep tracked findings redacted by data type and source.
+> **Repository Privacy Rule:** Never commit personal identifiers, audit findings, or raw sensitive PII (names, personal domains/emails, home addresses, phone numbers, dates of birth, government IDs, passwords, breach dumps, or third-party/family details) into git—even if this repository is private. Store your subject profile in `PII/`, all discovery outputs and audit findings in `discovery/`, and unredacted working notes in `private/` (all gitignored).
 
 ---
 
@@ -92,8 +92,7 @@ As investigations expand, organize files into the following layout:
 ├── .gitignore           # Protects PII/, discovery/, private/, and raw artifacts from git
 ├── PII/                 # (Gitignored) Subject identity, seed identifiers (ME.md), and private reference PII
 ├── methodologies/       # Documentation on how discovery work is done (strategies, techniques, dorks, checklists)
-├── discovery/           # (Gitignored) Outputs from running discovery strategies and techniques
-├── findings/            # Redacted audit reports, pivot maps, and exposure inventory
+├── discovery/           # (Gitignored) Outputs, audit findings, pivot maps, and exposure inventories
 ├── remediation/         # Opt-out trackers, hardening checklists, verification logs
 ├── scripts/             # Passive, read-only lookup and monitoring helpers
 └── private/             # (Gitignored) Local-only unredacted working notes and scratch files
@@ -136,5 +135,5 @@ docker compose down
 2. **Plan a focused pass:** Pick one audit domain (e.g., domain infrastructure or public Git metadata) and document the strategy in `methodologies/`.
 3. **Collect passively:** Run passive checks and public searches, saving raw outputs to `discovery/` with exact sources and dates.
 4. **Verify attribution:** Separate confirmed hits from namesake collisions.
-5. **Log redacted findings:** Record the exposure type, pivot chain, severity, and source in `findings/` (never commit raw PII).
+5. **Log structured findings:** Record the exposure type, pivot chain, severity, and source in `discovery/` (gitignored; never commit findings or PII to git).
 6. **Remediate & re-verify:** Track opt-outs, deletions, metadata scrubbing, and account hardening in `remediation/`, then re-check on a cadence to catch re-indexing or regressions.

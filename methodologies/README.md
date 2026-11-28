@@ -29,7 +29,7 @@ Once discovery surfaces exposures, move to the runbooks in `remediation/`:
 
 1. **Read `PII/ME.md` first** (and onboard the user if it does not exist yet—see `AGENTS.md`).
 2. **Run all CLI tools via the Docker container:** Start with `docker compose up -d` and execute commands through `docker compose exec -T osint <command>` (or `docker compose run --rm osint <command>`). See [README.md](../README.md) for container setup and VPN/proxy notes.
-3. **Keep tracked files clean:** Never write personal identifiers or raw findings into `methodologies/`, `findings/`, or `remediation/`.
-4. **Write raw outputs to `discovery/`** (gitignored), timestamped with ISO dates (`YYYY-MM-DD`), exact queries/commands, and observed URLs.
+3. **Keep tracked files clean:** Never write personal identifiers or findings into `methodologies/`, `remediation/`, or `scripts/`.
+4. **Write all outputs and findings to `discovery/`** (gitignored), timestamped with ISO dates (`YYYY-MM-DD`), exact queries/commands, and observed URLs.
 5. **Loop on new seeds:** Whenever a tactic uncovers a forgotten email, legacy handle, old domain, or former name, add it to `PII/ME.md` and re-run earlier tactics against it.
-6. **Promote redacted summaries:** Move verified, redacted findings into `findings/` using the template in `AGENTS.md`.
+6. **Log structured findings in `discovery/`:** Consolidate verified findings (whether targeted or end-to-end) into a dated summary under `discovery/` (e.g., `discovery/YYYY-MM-DD-findings.md`) using the template in `AGENTS.md`.
