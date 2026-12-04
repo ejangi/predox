@@ -43,7 +43,16 @@ docker compose exec -T osint maigret "your_handle" --no-recursion --tags coding,
 
 Username sweeps miss sites that hide profiles behind logins or numeric IDs.
 
-- **Gmail normalization note:** Google ignores dots in the local part and everything after `+` (`john.doe+shop@gmail.com` resolves to `johndoe@gmail.com`). Always audit the normalized base address.
+### Provider Alias & Sister-Domain Expansion
+Third-party sites, breach databases, and Gravatar index emails as literal strings, even when providers share or group domains. `scripts/run_discovery.py` expands these automatically from `PII/ME.md` (run `--dry-run` to preview the full list for manual HIBP/DeHashed checks too):
+
+| Tier | Provider / Rule | Expanded Variants | Attribution Note |
+| :--- | :--- | :--- | :--- |
+| **Exclusive alias** | **Google / Gmail** | `gmail.com` ↔ `googlemail.com`, plus dot-stripping & `+tag` stripping (`john.doe+shop@gmail.com` → `johndoe@gmail.com`) | Same mailbox guaranteed by Google |
+| **Exclusive alias** | **Proton** | `protonmail.com` ↔ `proton.me` ↔ `pm.me` ↔ `protonmail.ch` | Reserved within the same Proton account |
+| **Exclusive alias** | **Apple iCloud** | `icloud.com` ↔ `me.com` ↔ `mac.com` | Reserved within the same Apple ID |
+| **Sister domain** | **Microsoft** | `live.com` ↔ `hotmail.com` ↔ `outlook.com` ↔ `msn.com` | Same ecosystem, **not automatically routed** — verify ownership before attributing (use `--email-aliases strict` on common names) |
+| **Sister domain** | **Yahoo** | `yahoo.com` ↔ `ymail.com` ↔ `rocketmail.com` | Separate registrations possible — verify ownership before attributing |
 
 ### Containerized CLI — `Holehe`
 Queries sign-up and forgotten-password endpoints across 120+ sites without sending user alerts or triggering password resets:

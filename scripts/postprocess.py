@@ -29,8 +29,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 try:
-    from run_discovery import parse_pii_me
+    from run_discovery import expand_email_aliases, parse_pii_me
 except Exception:
+    expand_email_aliases = None
     parse_pii_me = None
 
 
@@ -425,7 +426,21 @@ def parse_username_artifacts(
     }
 
 
+def format_email_badge(email: str, provenance: dict[str, dict[str, Any]]) -> str:
+    info = provenance.get(email.strip().lower())
+    if not info:
+        return ""
+    kind = info.get("kind")
+    src = info.get("source_seed", "")
+    if kind == "exclusive_alias":
+        return f" *(exclusive alias of `{src}`)*"
+    if kind == "sister_domain":
+        return f" *(sister domain of `{src}` — verify ownership)*"
+    return ""
+
+
 def render_markdown(report: dict[str, Any]) -> str:
+    provenance: dict[str, dict[str, Any]] = ((report.get("email_expansion") or {}).get("provenance")) or {}
     lines: list[str] = [
         f"# Discovery Post-Processing Summary ({report['run_dir']})",
         "",
@@ -451,6 +466,17 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append("- No new cross-identifier pivots detected automatically.")
     lines.append("")
 
+    # 2b. Auto-Expanded Email Aliases & Sister Domains
+    expanded_only = (report.get("email_expansion") or {}).get("expanded_only") or []
+    if expanded_only:
+        mode = (report.get("email_expansion") or {}).get("mode", "all")
+        lines.extend([f"## Auto-Expanded Email Aliases (mode=`{mode}`)", ""])
+        lines.append("Include these expanded variants alongside explicit `PII/ME.md` seeds during manual HIBP / DeHashed breach checks:")
+        lines.append("")
+        for em in expanded_only:
+            lines.append(f"- `{em}`{format_email_badge(em, provenance)}")
+        lines.append("")
+
     # 3. Domain & Infrastructure
     if report["domains"]:
         lines.extend(["## 1. Domain & Web Infrastructure", ""])
@@ -473,7 +499,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     if grav["profiles"]:
         lines.extend(["## 2. Gravatar Email-to-Handle Mapping", ""])
         for gp in grav["profiles"]:
-            lines.append(f"- `{gp['email']}` -> `{gp['profileUrl']}` (username: `{gp['preferredUsername']}`, display: `{gp['displayName']}`)")
+            badge = format_email_badge(gp["email"], provenance)
+            lines.append(f"- `{gp['email']}`{badge} -> `{gp['profileUrl']}` (username: `{gp['preferredUsername']}`, display: `{gp['displayName']}`)")
         for pv in grav["cross_email_pivots"]:
             lines.append(f"- **[PIVOT]** Shared Gravatar `{pv['profileUrl']}` links: {', '.join(f'`{e}`' for e in pv['linked_emails'])}")
         lines.append("")
@@ -498,7 +525,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     if report["holehe"]:
         lines.extend(["## 4. Email Registration Hits (Holehe)", ""])
         for email, hits in report["holehe"].items():
-            lines.append(f"- **`{email}`**: {', '.join(hits) if hits else 'no hits'}")
+            badge = format_email_badge(email, provenance)
+            lines.append(f"- **`{email}`**{badge}: {', '.join(hits) if hits else 'no hits'}")
         lines.append("")
 
     # 7. Breaches / Infostealers
@@ -506,7 +534,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.extend(["## 5. Infostealer Check (Hudson Rock Free OSINT)", ""])
         for b in report["breach"]:
             lines.append(f"- `{b['artifact']}`: stealer_hits={b['stealer_hits']}")
-        lines.append("- *Reminder:* Also check Have I Been Pwned (`haveibeenpwned.com`) manually in a sterile browser (API requires a paid key).")
+        lines.append("- *Reminder:* Also check Have I Been Pwned (`haveibeenpwned.com`) manually in a sterile browser across both explicit seeds and expanded aliases (API requires a paid key).")
         lines.append("")
 
     # 8. Username Enumeration (Deduplicated & Confidence-Bucketed)
@@ -553,18 +581,33 @@ def main() -> int:
     if parse_pii_me and args.pii.exists():
         seeds = parse_pii_me(args.pii)
 
+    # Load run-meta.json if present (captures email_expansion and incomplete_or_errors)
+    run_meta: dict[str, Any] = {}
+    meta_path = run_dir / "run-meta.json"
+    if meta_path.exists():
+        try:
+            run_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            run_meta = {}
+
+    email_expansion = run_meta.get("email_expansion")
+    if not email_expansion and expand_email_aliases and seeds["emails"]:
+        email_expansion = expand_email_aliases(seeds["emails"], mode="all")
+    email_provenance: dict[str, dict[str, Any]] = ((email_expansion or {}).get("provenance")) or {}
+
     domains = parse_domain_artifacts(run_dir)
     gravatar = parse_gravatar_artifacts(run_dir)
     github = parse_github_artifacts(run_dir)
     breach = parse_breach_artifacts(run_dir)
     holehe = parse_holehe_artifacts(run_dir)
 
-    # Build set of confirmed URLs from owned domain homepage, Gravatar, and GitHub profiles
+    # Build set of confirmed URLs from owned domain homepage, Gravatar (excluding unverified sister domains), and GitHub profiles
     confirmed_urls: set[str] = set()
     for d in domains:
         confirmed_urls.update(d["external_links"])
     for gp in gravatar["profiles"]:
-        if gp.get("profileUrl"):
+        prov_kind = (email_provenance.get(str(gp.get("email", "")).lower()) or {}).get("kind", "seed")
+        if gp.get("profileUrl") and prov_kind != "sister_domain":
             confirmed_urls.add(gp["profileUrl"])
     for gh in github:
         confirmed_urls.add(f"https://github.com/{gh['login']}")
@@ -574,13 +617,7 @@ def main() -> int:
     usernames = parse_username_artifacts(run_dir, seeds["handles"], confirmed_urls)
 
     # Collect incomplete / error entries from run-meta.json plus domain statuses
-    incomplete: list[dict[str, Any]] = []
-    meta_path = run_dir / "run-meta.json"
-    if meta_path.exists():
-        try:
-            incomplete.extend(json.loads(meta_path.read_text(encoding="utf-8")).get("incomplete_or_errors") or [])
-        except Exception:
-            pass
+    incomplete: list[dict[str, Any]] = list(run_meta.get("incomplete_or_errors") or [])
     for d in domains:
         if d["crtsh_status"] != "ok" and not any(x.get("source") == "crt.sh" and x.get("target") == d["domain"] for x in incomplete):
             incomplete.append({"source": "crt.sh", "target": d["domain"], "error": d["crtsh_status"]})
@@ -591,6 +628,22 @@ def main() -> int:
     pivots: list[str] = []
     seed_handles_lower = {h.lower() for h in seeds["handles"]}
     seed_domains_lower = {d.lower() for d in seeds["domains"]}
+
+    # Flag hits on auto-expanded sister domains so the user verifies ownership before attributing
+    sister_hits: dict[str, list[str]] = defaultdict(list)
+    for gp in gravatar["profiles"]:
+        em = str(gp.get("email", "")).lower()
+        if (email_provenance.get(em) or {}).get("kind") == "sister_domain":
+            sister_hits[em].append("Gravatar")
+    for em, hits in holehe.items():
+        if hits and (email_provenance.get(em.lower()) or {}).get("kind") == "sister_domain":
+            sister_hits[em.lower()].append(f"Holehe ({len(hits)} site(s))")
+    for em, sources in sister_hits.items():
+        src_seed = (email_provenance.get(em) or {}).get("source_seed", "")
+        pivots.append(
+            f"**Sister-domain hit requires ownership verification:** `{em}` (expanded from `{src_seed}`) "
+            f"matched in {', '.join(sources)} — confirm you own it before attributing (and add to `PII/ME.md` if confirmed)."
+        )
 
     for pv in gravatar["cross_email_pivots"]:
         pivots.append(f"**Cross-email Gravatar pivot:** {', '.join(f'`{e}`' for e in pv['linked_emails'])} all resolve to `{pv['profileUrl']}`.")
@@ -617,6 +670,7 @@ def main() -> int:
         "generated_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "incomplete_or_errors": incomplete,
         "pivots_and_suggestions": pivots,
+        "email_expansion": email_expansion,
         "domains": domains,
         "gravatar": gravatar,
         "github": github,

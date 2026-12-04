@@ -44,7 +44,7 @@
 
 ## 4. Audit Checklist
 
-1. Query **every** current and legacy email address (plus normalized Gmail base) on **HIBP** and **Hudson Rock**.
+1. Query **every** current and legacy email address — including automatically expanded provider aliases (`gmail.com`/`googlemail.com`, `protonmail.com`/`proton.me`/`pm.me`, `icloud.com`/`me.com`/`mac.com`) and sister domains (`live.com`/`hotmail.com`/`outlook.com`/`msn.com`, `yahoo.com`/`ymail.com`/`rocketmail.com`) — on **HIBP**, **DeHashed**, and **Hudson Rock**. Run `docker compose exec -T osint python3 /workspace/scripts/run_discovery.py --dry-run` to print the complete expanded email list from `PII/ME.md` (verify ownership on Microsoft/Yahoo sister-domain hits before attributing).
 2. Query owned **domains** on HIBP Domain Search and Hudson Rock (catches leaked addresses like `admin@` or old aliases).
 3. Record for each hit:
    - Service/breach name and breach date

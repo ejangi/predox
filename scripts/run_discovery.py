@@ -36,6 +36,151 @@ from typing import Any
 
 USER_AGENT = "self-osint-audit/1.0 (passive self-audit)"
 ALL_MODULES = ["domain", "gravatar", "github", "breach", "sherlock", "maigret", "holehe"]
+ALIAS_MODES = ("all", "strict", "none")
+
+# Guaranteed / exclusive provider alias namespaces: the provider reserves the
+# same local part across all domains in the group for the same account owner.
+EXCLUSIVE_EMAIL_DOMAIN_GROUPS: dict[str, tuple[str, ...]] = {
+    "google": ("gmail.com", "googlemail.com"),
+    "proton": ("protonmail.com", "proton.me", "pm.me", "protonmail.ch"),
+    "apple": ("icloud.com", "me.com", "mac.com"),
+}
+
+# Provider sister-domain ecosystems: users frequently register or link aliases
+# across these domains, but the provider does NOT automatically route between
+# them and unrelated users can own the sibling on common local parts. Hits on
+# sister domains must be verified for ownership before attributing.
+SISTER_EMAIL_DOMAIN_GROUPS: dict[str, tuple[str, ...]] = {
+    "microsoft": ("live.com", "hotmail.com", "outlook.com", "msn.com"),
+    "yahoo": ("yahoo.com", "ymail.com", "rocketmail.com"),
+}
+
+
+def expand_email_aliases(emails: list[str], *, mode: str = "all") -> dict[str, Any]:
+    """Expand seed emails into provider aliases and optional sister-domain variants.
+
+    Modes:
+      - "all":    Expand exclusive provider aliases + normalization AND sister domains.
+      - "strict": Expand only exclusive provider aliases + normalization (same-owner guaranteed).
+      - "none":   Keep only exact seed emails from PII/ME.md.
+    """
+    if mode not in ALIAS_MODES:
+        raise ValueError(f"Invalid email alias mode: {mode!r}. Expected one of {ALIAS_MODES}")
+
+    expanded: list[str] = []
+    provenance: dict[str, dict[str, Any]] = {}
+
+    def register(addr: str, *, kind: str, source_seed: str, provider: str | None = None, note: str = "") -> None:
+        norm = addr.strip().lower()
+        if not norm or "@" not in norm:
+            return
+        if norm not in provenance:
+            expanded.append(norm)
+            provenance[norm] = {
+                "kind": kind,
+                "source_seed": source_seed,
+                "provider": provider,
+                "note": note,
+            }
+        elif kind == "seed" and provenance[norm]["kind"] != "seed":
+            # Explicit seed in PII/ME.md always takes precedence over derived provenance.
+            provenance[norm] = {
+                "kind": "seed",
+                "source_seed": norm,
+                "provider": None,
+                "note": "",
+            }
+
+    # Register all explicit seeds first so explicit entries always keep kind="seed".
+    normalized_seeds: list[str] = []
+    for raw in emails:
+        norm = raw.strip().lower()
+        if not norm or "@" not in norm:
+            continue
+        if norm not in normalized_seeds:
+            normalized_seeds.append(norm)
+        register(norm, kind="seed", source_seed=norm)
+
+    if mode == "none":
+        return {
+            "mode": mode,
+            "seed_emails": normalized_seeds,
+            "expanded_emails": expanded,
+            "expanded_only": [],
+            "provenance": provenance,
+        }
+
+    exclusive_lookup = {
+        dom: (provider, group)
+        for provider, group in EXCLUSIVE_EMAIL_DOMAIN_GROUPS.items()
+        for dom in group
+    }
+    sister_lookup = {
+        dom: (provider, group)
+        for provider, group in SISTER_EMAIL_DOMAIN_GROUPS.items()
+        for dom in group
+    }
+
+    for seed in normalized_seeds:
+        local, domain = seed.split("@", 1)
+        base_local = local.split("+", 1)[0] if "+" in local else local
+
+        # Plus-tag subaddressing normalization (applies broadly across providers)
+        if base_local and base_local != local:
+            register(
+                f"{base_local}@{domain}",
+                kind="exclusive_alias",
+                source_seed=seed,
+                provider="plus-tag",
+                note="Base address without +tag subaddressing",
+            )
+
+        # Exclusive provider domain alias groups (Google, Proton, Apple)
+        if domain in exclusive_lookup:
+            provider, group = exclusive_lookup[domain]
+            canonical_local = base_local.replace(".", "") if provider == "google" else base_local
+            if canonical_local and canonical_local != base_local:
+                register(
+                    f"{canonical_local}@{domain}",
+                    kind="exclusive_alias",
+                    source_seed=seed,
+                    provider=provider,
+                    note="Google dot-insensitive canonical local part",
+                )
+            for alt_domain in group:
+                if alt_domain == domain:
+                    continue
+                target_local = canonical_local or base_local
+                register(
+                    f"{target_local}@{alt_domain}",
+                    kind="exclusive_alias",
+                    source_seed=seed,
+                    provider=provider,
+                    note=f"Exclusive {provider} alias domain",
+                )
+
+        # Provider sister-domain groups (Microsoft, Yahoo)
+        if mode == "all" and domain in sister_lookup:
+            provider, group = sister_lookup[domain]
+            for alt_domain in group:
+                if alt_domain == domain:
+                    continue
+                register(
+                    f"{base_local}@{alt_domain}",
+                    kind="sister_domain",
+                    source_seed=seed,
+                    provider=provider,
+                    note=f"{provider.title()} sister domain — verify ownership before attributing",
+                )
+
+    expanded_only = [e for e in expanded if provenance[e]["kind"] != "seed"]
+    return {
+        "mode": mode,
+        "seed_emails": normalized_seeds,
+        "expanded_emails": expanded,
+        "expanded_only": expanded_only,
+        "provenance": provenance,
+    }
 
 
 def parse_pii_me(path: Path) -> dict[str, list[str]]:
@@ -499,10 +644,27 @@ def main() -> int:
         action="store_true",
         help="Enable Maigret recursive handle spidering (disabled by default to prevent false-positive explosions)",
     )
-    parser.add_argument("--dry-run", action="store_true", help="Print parsed seed counts and planned modules without network calls")
+    parser.add_argument(
+        "--email-aliases",
+        choices=ALIAS_MODES,
+        default="all",
+        help=(
+            "Automatic email alias expansion mode: "
+            "'all' (default: exclusive aliases + Microsoft/Yahoo sister domains), "
+            "'strict' (exclusive aliases & normalization only: Google, Proton, Apple), "
+            "'none' (exact emails from PII/ME.md only)"
+        ),
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Print parsed seed counts, expanded emails, and planned modules without network calls")
     args = parser.parse_args()
 
     seeds = parse_pii_me(args.pii)
+    email_expansion = expand_email_aliases(seeds["emails"], mode=args.email_aliases)
+    expanded_emails: list[str] = email_expansion["expanded_emails"]
+    provenance: dict[str, dict[str, Any]] = email_expansion["provenance"]
+    excl_count = sum(1 for v in provenance.values() if v["kind"] == "exclusive_alias")
+    sister_count = sum(1 for v in provenance.values() if v["kind"] == "sister_domain")
+
     selected = ALL_MODULES if args.modules.strip().lower() == "all" else [m.strip().lower() for m in args.modules.split(",") if m.strip()]
     unknown = [m for m in selected if m not in ALL_MODULES]
     if unknown:
@@ -514,13 +676,22 @@ def main() -> int:
 
     print(
         f"Loaded seeds from {args.pii}: "
-        f"{len(seeds['domains'])} domain(s), {len(seeds['emails'])} email(s), {len(seeds['handles'])} handle(s)"
+        f"{len(seeds['domains'])} domain(s), {len(seeds['emails'])} seed email(s) "
+        f"-> {len(expanded_emails)} total email(s) (mode={args.email_aliases}: "
+        f"+{excl_count} exclusive alias, +{sister_count} sister domain), "
+        f"{len(seeds['handles'])} handle(s)"
     )
     print(f"Modules: {', '.join(selected)}")
     print(f"Output directory: {out_dir}")
 
     if args.dry_run:
-        print("Dry run complete — no outbound network requests were made.")
+        if email_expansion["expanded_only"]:
+            print("\nAuto-expanded email variants (for automated modules & manual HIBP/DeHashed checks):")
+            for em in email_expansion["expanded_only"]:
+                info = provenance[em]
+                tag = "exclusive alias" if info["kind"] == "exclusive_alias" else "sister domain — verify ownership"
+                print(f"  - {em}  [{tag}; from {info['source_seed']}]")
+        print("\nDry run complete — no outbound network requests were made.")
         return 0
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -528,24 +699,31 @@ def main() -> int:
     meta = {
         "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "modules": selected,
-        "seed_counts": {k: len(v) for k, v in seeds.items()},
+        "email_alias_mode": args.email_aliases,
+        "seed_counts": {
+            "domains": len(seeds["domains"]),
+            "seed_emails": len(seeds["emails"]),
+            "expanded_emails": len(expanded_emails),
+            "handles": len(seeds["handles"]),
+        },
         "seeds": seeds,
+        "email_expansion": email_expansion,
     }
 
     if "domain" in selected:
         run_domain_module(seeds["domains"], out_dir, status_log)
     if "gravatar" in selected:
-        run_gravatar_module(seeds["emails"], out_dir, status_log)
+        run_gravatar_module(expanded_emails, out_dir, status_log)
     if "github" in selected:
         run_github_module(seeds["handles"], out_dir, status_log)
     if "breach" in selected:
-        run_breach_module(seeds["domains"], seeds["emails"], out_dir, status_log)
+        run_breach_module(seeds["domains"], expanded_emails, out_dir, status_log)
     if "sherlock" in selected:
         run_sherlock_module(seeds["handles"], out_dir, args.timeout, status_log)
     if "maigret" in selected:
         run_maigret_module(seeds["handles"], out_dir, args.maigret_top, args.timeout, args.maigret_recursion, status_log)
     if "holehe" in selected:
-        run_holehe_module(seeds["emails"], out_dir, status_log)
+        run_holehe_module(expanded_emails, out_dir, status_log)
 
     meta["incomplete_or_errors"] = status_log
     (out_dir / "run-meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
